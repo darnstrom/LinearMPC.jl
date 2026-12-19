@@ -729,7 +729,29 @@ Consider instead to:
         constraints = remove_duplicate(constraints)
     end
 
-    return MPQP(objective,constraints)
+    return MPQP(objective,constraints,get_stage_ids(constraints.A,length(constraints.bu),get_move_stages(mpc)))
+end
+
+# Time step at which each control move (i.e., each decision variable) is first applied
+function get_move_stages(mpc::MPC)
+    nu = mpc.model.nu
+    isempty(mpc.move_blocks) && return repeat(1:mpc.Nc,inner=nu)
+    stages = Int[] # Same order of the moves as in apply_move_block
+    for pass in 1:maximum(length,mpc.move_blocks), mb in mpc.move_blocks
+        length(mb) < pass || push!(stages,1+sum(mb[1:pass-1]))
+    end
+    return stages
+end
+
+# Stage of each constraint: the stage of the last move that it depends on.
+# (The first m-size(A,1) constraints are simple bounds.)
+function get_stage_ids(A,m,move_stages)
+    stage_ids = move_stages[1:m-size(A,1)]
+    for a in eachrow(A)
+        tol = 1e-10*maximum(abs,a;init=0.0)
+        push!(stage_ids, maximum((s for (s,ai) in zip(move_stages,a) if abs(ai) > tol);init=1))
+    end
+    return stage_ids
 end
 
 function create_extended_system(mpc::MPC)
@@ -954,7 +976,7 @@ function sort_constraints(c::DenseConstraints)
                             c.issoft[order], c.isbinary[order], c.prio[order])
 end
 
-function MPQP(obj::DenseObjective, c::DenseConstraints)
+function MPQP(obj::DenseObjective, c::DenseConstraints, stage_ids)
     # Setup sense
     senses = zeros(Cint,length(c.bu)); 
 
@@ -986,7 +1008,7 @@ function MPQP(obj::DenseObjective, c::DenseConstraints)
                 c.A,c.bu,c.bl,c.W, senses, c.prio, break_points,
                 any(c.isbinary),is_symmetric,
                 zeros(m),ones(m),-ones(m),zeros(n),
-                is_symmetric ? factor_from_sqrt(obj.Hsqrt,n) : nothing)
+                is_symmetric ? factor_from_sqrt(obj.Hsqrt,n) : nothing, stage_ids)
 end
 function create_variational_objective(mpc::MPC,Φ,Γ,Cp)
     N,Nc = mpc.Np,mpc.Nc

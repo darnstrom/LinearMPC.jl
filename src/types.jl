@@ -98,17 +98,20 @@ struct MPQP
 
     # Cholesky factor of H from a square root of the objective (nothing if not formed)
     Hchol::Union{Nothing,Cholesky{Float64,Matrix{Float64}}}
+
+    # Stage of each constraint: the time step of the last control move that it depends on
+    stage_ids::Vector{Int}
 end
 
-# (Without a factor of H)
+# (Without a factor of H, and with all constraints in the same stage)
 MPQP(H,f,H_theta,f_theta,A,bu,bl,W,senses,prio,break_points,has_binaries,is_symmetric,_bth,_bu,_bl,_f) =
-    MPQP(H,f,H_theta,f_theta,A,bu,bl,W,senses,prio,break_points,has_binaries,is_symmetric,_bth,_bu,_bl,_f,nothing)
+    MPQP(H,f,H_theta,f_theta,A,bu,bl,W,senses,prio,break_points,has_binaries,is_symmetric,_bth,_bu,_bl,_f,nothing,ones(Int,length(bu)))
 
 function MPQP()
     return MPQP(Matrix{Float64}(undef, 0, 0),Float64[],Matrix{Float64}(undef, 0, 0), Matrix{Float64}(undef, 0, 0),
                 Matrix{Float64}(undef, 0, 0),Float64[],Float64[], Matrix{Float64}(undef, 0, 0),
                 Cint[],Cint[],Cint[],false,true,
-                Float64[],Float64[],Float64[],Float64[],nothing)
+                Float64[],Float64[],Float64[],Float64[],nothing,Int[])
 end
 
 # MPC controller
