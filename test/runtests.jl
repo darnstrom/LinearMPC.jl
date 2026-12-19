@@ -2060,7 +2060,37 @@ Random.seed!(1234)
         )
         pruned_inf = LinearMPC.make_singlesided(mpqp_inf)
         @test length(pruned_inf.b) == 1
-        @test length(pruned_inf.bounds_table) == 1
+        @test pruned_inf.bounds_table == [1]
+    end
+
+    @testset "One-sided constraints and stage ids" begin
+        F, G = [1.0 1.0; 0.0 1.0], [0.5; 1.0;;]
+        mpc = LinearMPC.MPC(F, G; Np=4)
+        settings!(mpc; reference_tracking=false)
+        set_objective!(mpc; Q=[1.0, 1.0], R=[0.1])
+        set_bounds!(mpc; umin=[-1.0], umax=[1.0])
+        add_constraint!(mpc; Ax=[1.0 0.0], ub=[2.0], ks=2:5)           # only upper
+        add_constraint!(mpc; Ax=[0.0 1.0], lb=[-1.5], ks=2:5)          # only lower
+        add_constraint!(mpc; Ax=[1.0 1.0], lb=[-5.0], ub=[5.0], ks=3:3)
+        mpqp = LinearMPC.mpc2mpqp(mpc)
+        # The state at time step k depends on the controls up to time step k-1
+        @test mpqp.stage_ids[1:4] == 1:4
+        @test mpqp.stage_ids == [findlast(!iszero, a) for a in eachrow([I(4); mpqp.A])]
+
+        qp = LinearMPC.make_singlesided(mpqp)
+        @test length(qp.stage_ids) == length(qp.b)
+        # bounds_table should give the other bound of the constraint (or itself if there is none)
+        for i in eachindex(qp.b)
+            others = [j for j in eachindex(qp.b) if qp.A[j,:] == -qp.A[i,:] && qp.W[j,:] == -qp.W[i,:]]
+            @test qp.bounds_table[i] == (isempty(others) ? i : only(others))
+        end
+
+        # Move blocking: the stage is the time step at which a control move is first applied
+        mpc = LinearMPC.MPC(F, [1.0 0.0; 0.0 1.0]; Np=6)
+        set_bounds!(mpc; umin=-ones(2), umax=ones(2))
+        move_block!(mpc, [[1, 2, 3], [2, 4]])
+        @test LinearMPC.get_move_stages(mpc) == [1, 1, 2, 3, 4]
+        @test LinearMPC.mpc2mpqp(mpc).stage_ids == [1, 1, 2, 3, 4]
     end
 
     @testset "Range, cost, and constraint helpers" begin

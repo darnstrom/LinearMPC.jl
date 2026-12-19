@@ -334,6 +334,7 @@ function make_singlesided(mpQP;single_soft=false, soft_weight=1e6)
 
     senses = repeat(mpQP.senses,2)
     prio = repeat(mpQP.prio,2)
+    stage_ids = repeat(mpQP.stage_ids,2)
 
     H,f,f_theta = mpQP.H, mpQP.f, mpQP.f_theta
 
@@ -367,26 +368,18 @@ function make_singlesided(mpQP;single_soft=false, soft_weight=1e6)
     W = [mpQP.W;-mpQP.W]
 
     # Prune possible Inf bounds
-    rm_ids = findall(b[:] .>= 1e20)
-    if(!isempty(rm_ids))
-        bounds_table[bounds_table[rm_ids]] = bounds_table[rm_ids] # Make other bound point to itself
-        # Correct bounds table 
-        rm_offset, keep_ids = 1, Int[]
-        for i in 1:2*ncstr
-            if(rm_offset <= length(rm_ids) && i==rm_ids[rm_offset])
-                rm_offset+=1
-            else
-                bounds_table[i] -= (rm_offset-1)
-                push!(keep_ids,i)
-            end
-        end
-        A,b,W = A[keep_ids,:],b[keep_ids],W[keep_ids,:]
-        senses,prio,bounds_table = senses[keep_ids],prio[keep_ids],bounds_table[keep_ids]
+    keep = vec(b) .< 1e20
+    if(!all(keep))
+        new_ids = cumsum(keep)
+        # (A constraint points to itself if its other bound is removed)
+        bounds_table = [new_ids[keep[bounds_table[i]] ? bounds_table[i] : i] for i in findall(keep)]
+        A,b,W = A[keep,:],b[keep],W[keep,:]
+        senses,prio,stage_ids = senses[keep],prio[keep],stage_ids[keep]
     end
 
     return (H=H,f=f, H_theta = mpQP.H_theta, f_theta=f_theta,
             A=Matrix{Float64}(A), b=b, W=W, senses=senses,
-            bounds_table=bounds_table, prio =prio, has_binaries=mpQP.has_binaries)
+            bounds_table=bounds_table, prio =prio, stage_ids=stage_ids, has_binaries=mpQP.has_binaries)
 end
 
 """
