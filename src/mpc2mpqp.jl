@@ -729,7 +729,18 @@ Consider instead to:
         constraints = remove_duplicate(constraints)
     end
 
+    # (After the preprocessing, since merging one-sided constraints can also give crossed bounds)
+    check_bounds(constraints)
+
     return MPQP(objective,constraints,get_stage_ids(constraints.A,length(constraints.bu),get_move_stages(mpc)))
+end
+
+# Throw an error if lower bounds exceed upper bounds (with the same tolerance as DAQP)
+function check_bounds(c::DenseConstraints; tol=1e-6)
+    any(vec(c.bl) .> vec(c.bu) .+ tol) || return
+    throw(ArgumentError("The lower bound exceeds the upper bound for some constraints. " *
+                        "If constraint tightening is used, the uncertainty is too large for the bounds: " *
+                        "reduce the uncertainty, widen the bounds, or use a prestabilizing feedback."))
 end
 
 # Time step at which each control move (i.e., each decision variable) is first applied

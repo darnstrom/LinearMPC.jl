@@ -1527,6 +1527,34 @@ Random.seed!(1234)
             @test bu2 ≈ bu3[[2, 1, 3]]
         end
     end
+    @testset "Crossed bounds" begin
+        function tightened_mpc(w)
+            mpc = LinearMPC.MPC([1.0;;], [1.0;;]; Np=2)
+            settings!(mpc; reference_tracking=false, soft_weight=1.0)
+            set_objective!(mpc; Q=[0.0], R=[1.0])
+            set_disturbance!(mpc, -w, w)
+            set_output_bounds!(mpc; ymin=[-1.0], ymax=[1.0], soft=true, ks=3:3)
+            range = LinearMPC.ParameterRange(mpc)
+            range.xmin .= -3; range.xmax .= 3
+            return mpc, range
+        end
+        # The tightening empties the interval of the soft constraint
+        mpc, range = tightened_mpc(2.0)
+        @test_throws ArgumentError LinearMPC.setup!(mpc)
+        @test_throws ArgumentError LinearMPC.certify(mpc; range)
+        @test_throws ArgumentError LinearMPC.ExplicitMPC(mpc; range)
+
+        # The tightened interval is nonempty
+        mpc, range = tightened_mpc(0.2)
+        @test LinearMPC.certify(mpc; range).max_iterations == 2
+        @test compute_control(mpc, [0.0]) ≈ [0.0] atol=1e-9
+
+        # One-sided constraints that are merged into a constraint with crossed bounds
+        mpc = LinearMPC.MPC([1.0;;], [1.0;;]; Np=2)
+        add_constraint!(mpc; Ax=[1.0;;], ub=[-1.0], ks=3:3, soft=true)
+        add_constraint!(mpc; Ax=[1.0;;], lb=[1.0], ub=[1e30], ks=3:3, soft=true)
+        @test_throws ArgumentError LinearMPC.setup!(mpc)
+    end
     @testset "Constant offset" begin
         F,G = [1 0.1; 0 1], [0.005;0.1;;] # double integrator with Ts=0.1
         mpc= LinearMPC.MPC(F,G;Ts=0.1,Np=25,C=[1 0;], f_offset = [0.1;0.1])

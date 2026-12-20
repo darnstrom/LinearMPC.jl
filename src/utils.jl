@@ -328,6 +328,7 @@ end
 function make_singlesided(mpQP;single_soft=false, soft_weight=1e6)
     ncstr = length(mpQP.bu);
     n_bounds = ncstr-size(mpQP.A,1);
+    # Both bounds of a constraint cannot be active at the same time, since bl <= bu (ensured by mpc2mpqp)
     bounds_table=[collect(ncstr+1:2*ncstr);collect(1:ncstr)]
     A0 = [I(n_bounds) zeros(n_bounds,size(mpQP.A,2)-n_bounds);mpQP.A]
     A = [A0;-A0]
