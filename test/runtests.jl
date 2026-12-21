@@ -545,6 +545,40 @@ Random.seed!(1234)
         umin,umax = -[5.0],[5.0]
         H,h = invariant_set(F,xmin,xmax;G,umin,umax,wmin,wmax,eps_shrink=0.0)
         @test norm(h-[3.72;3.72;2.008;2.008]) < 1e-2
+
+        # Too large disturbance => empty set (one and several inputs)
+        isinfeasible(H,h) = LinearMPC.PolyDAQP.isempty(H,h)
+        H,h = @test_logs (:warn,r"empty") invariant_set(F,xmin,xmax;G,umin,umax,wmin=-6*ones(2),wmax=6*ones(2))
+        @test isinfeasible(H,h)
+        H,h = @test_logs (:warn,r"empty") invariant_set(F,xmin,xmax;G=[1.0 1 1;0 0 0],umin=-1.6*ones(3),umax=1.6*ones(3),
+                                                        wmin=-6*ones(2),wmax=6*ones(2))
+        @test isinfeasible(H,h)
+
+        # Singular dynamics
+        H,h = invariant_set([0.0 1; 0 0],-ones(2),ones(2))
+        @test sortslices([H;h'],dims=2) ≈ sortslices([1.0 0 -1 0; 0 1 0 -1; 1 1 1 1],dims=2)
+
+        # Double integrator: x1 + x2 needs to be in [-1,1]
+        F,G = [1.0 1;0 1],[0.0;1;;]
+        Href = [1.0 0 -1 0 1 -1; 0 1 0 -1 1 -1]./[1 1 1 1 sqrt(2) sqrt(2)]
+        href = [1;1;1;1;1/sqrt(2);1/sqrt(2)]
+        ref = sortslices([Href;href'],dims=2)
+        for kwargs in ((;umin=[-1.0],umax=[1.0]), # input bounds
+                       (;Agu=[1.0;-1;;],bg=ones(2)), # input constraints without state dependence
+                       (;)) # unconstrained input
+            H,h = invariant_set(F,-ones(2),ones(2);G,eps_shrink=0.0,kwargs...)
+            @test sortslices(round.([H;h'],digits=6),dims=2) ≈ sortslices(round.(ref,digits=6),dims=2) atol=1e-5
+        end
+
+        # Many iterations, and invariance (∃u for all vertices)
+        ts = 0.02
+        F,G = [1 ts;0 1],[ts^2/2;ts;;]
+        H,h = invariant_set(F,-ones(2),ones(2);G,umin=[-1.0],umax=[1.0])
+        @test length(h) > 90
+        for v in LinearMPC.PolyDAQP.vrep_2d(H,h)
+            Hu = [(G'*H) [1.0 -1.0]]
+            @test !LinearMPC.PolyDAQP.isempty(Matrix(Hu),[h-H'*F*v .+ 1e-9;1;1])
+        end
     end
 
     @testset "Reference Preview" begin
